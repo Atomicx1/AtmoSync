@@ -1,0 +1,5 @@
+zone_id,peak_hour_24h,predicted_peak_temp_c,predicted_peak_uhi_delta_c,expected_humidity_pct,high_risk_hours_per_day,risk_level
+Zone_Urban_Core,14:00,29.3,1.86,31.8,2,Moderate
+Zone_Suburban_East,14:00,28.52,1.08,36.93,0,Moderate
+Zone_Tech_Corridor,14:00,27.7,0.26,41.13,0,Low
+Zone_Rural_Boundary,14:00,27.43,0.0,42.8,0,Low

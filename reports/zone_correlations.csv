@@ -1,0 +1,13 @@
+source_zone,target_zone,temp_pearson_corr,humidity_pearson_corr,temp_humidity_cross_corr,optimal_thermal_lag_hrs,lagged_temp_corr
+Zone_Rural_Boundary,Zone_Tech_Corridor,0.997,0.9943,-0.8919,0,0.997
+Zone_Tech_Corridor,Zone_Rural_Boundary,0.997,0.9943,-0.8728,0,0.997
+Zone_Suburban_East,Zone_Tech_Corridor,0.9942,0.9944,-0.9066,0,0.9942
+Zone_Tech_Corridor,Zone_Suburban_East,0.9942,0.9944,-0.8767,0,0.9942
+Zone_Rural_Boundary,Zone_Suburban_East,0.9935,0.9904,-0.879,0,0.9935
+Zone_Suburban_East,Zone_Rural_Boundary,0.9935,0.9904,-0.8899,0,0.9935
+Zone_Suburban_East,Zone_Urban_Core,0.9857,0.9869,-0.8474,0,0.9857
+Zone_Urban_Core,Zone_Suburban_East,0.9857,0.9869,-0.9239,0,0.9857
+Zone_Rural_Boundary,Zone_Urban_Core,0.9723,0.9733,-0.8204,0,0.9723
+Zone_Urban_Core,Zone_Rural_Boundary,0.9723,0.9733,-0.9088,0,0.9723
+Zone_Tech_Corridor,Zone_Urban_Core,0.9721,0.9768,-0.8189,0,0.9721
+Zone_Urban_Core,Zone_Tech_Corridor,0.9721,0.9768,-0.9249,0,0.9721

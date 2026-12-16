@@ -1,7 +1,6 @@
 ﻿"""
 AtmoSync End-to-End Telemetry Pipeline & Verification Runner
 Author: Vikram Raj (Team Lead)
-Branch: member-vikram-lead
 Ref: ITS/DA/1721
 """
 
@@ -24,10 +23,12 @@ def run_step(label: str, cmd: list[str]) -> None:
 def main() -> None:
     py = sys.executable
     steps = [
-        ("1/4 Telemetry Ingestion", [py, "src/ingestion.py"]),
-        ("2/4 Preprocessing & UHI Delta Calculation", [py, "src/preprocessing.py"]),
-        ("3/4 Thermal Arbitrage Analytics", [py, "src/analytics/arbitrage.py"]),
-        ("4/4 Unit Test Verification", [py, "-m", "pytest", "tests/", "-v"]),
+        ("1/6 Telemetry Ingestion", [py, "src/ingestion.py"]),
+        ("2/6 Preprocessing & UHI Delta Calculation", [py, "src/preprocessing.py"]),
+        ("3/6 Thermal Arbitrage Analytics", [py, "src/analytics/arbitrage.py"]),
+        ("4/6 Cross-Zone Correlation & Thermal Lag", [py, "src/analytics/correlation.py"]),
+        ("5/6 Peak Heat Risk Forecasting", [py, "src/analytics/forecasting.py"]),
+        ("6/6 Full Unit Test Verification", [py, "-m", "pytest", "tests/", "-v"]),
     ]
 
     total_start = time.perf_counter()
@@ -35,7 +36,7 @@ def main() -> None:
         run_step(label, cmd)
 
     total_elapsed = time.perf_counter() - total_start
-    print(f"\nAll AtmoSync pipeline stages passed in {total_elapsed:.2f}s.")
+    print(f"\nAll 6 AtmoSync pipeline stages passed in {total_elapsed:.2f}s.")
     print("Launch dashboard with: streamlit run app.py")
 
 
