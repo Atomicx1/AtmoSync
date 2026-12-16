@@ -4,3 +4,4 @@ streamlit>=1.32.0
 pytest>=8.0.0
 fastapi>=0.115.0
 uvicorn>=0.32.0
+pywebview>=5.0.0
