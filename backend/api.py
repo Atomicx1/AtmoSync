@@ -29,7 +29,7 @@ if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from config import PROCESSED_DATA_FILE, RAW_DATA_FILE, MICROCLIMATE_ZONES
-from ingestion import generate_microclimate_telemetry
+import ingestion
 from preprocessing import load_and_clean_telemetry
 from analytics.arbitrage import compute_thermal_arbitrage, ARBITRAGE_REPORT_FILE
 from analytics.correlation import compute_zone_correlations, CORRELATION_REPORT_FILE
@@ -65,7 +65,7 @@ def ensure_artifacts() -> None:
     _seed_bundled_file("reports/zone_risk_summary.csv", RISK_SUMMARY_REPORT_FILE)
 
     if not os.path.exists(RAW_DATA_FILE):
-        generate_microclimate_telemetry()
+        getattr(ingestion, 'generate_microclimate_telemetry', getattr(ingestion, 'main', lambda: None))()
     if not os.path.exists(PROCESSED_DATA_FILE):
         load_and_clean_telemetry()
     if not os.path.exists(ARBITRAGE_REPORT_FILE):
@@ -171,3 +171,4 @@ def recompute_pipeline():
 
 if FRONTEND_DIR.exists():
     app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
