@@ -1,7 +1,6 @@
 ﻿"""
 AtmoSync Interactive Micro-Climate & Urban Heat Island (UHI) Dashboard
 Author: Vikram Raj (Team Lead)
-Branch: member-vikram-lead
 Ref: ITS/DA/1721
 """
 
@@ -21,6 +20,8 @@ if SRC_DIR not in sys.path:
 from config import PROCESSED_DATA_FILE, RAW_DATA_FILE, MICROCLIMATE_ZONES
 from preprocessing import load_and_clean_telemetry
 from analytics.arbitrage import compute_thermal_arbitrage, ARBITRAGE_REPORT_FILE
+from analytics.correlation import compute_zone_correlations, CORRELATION_REPORT_FILE
+from analytics.forecasting import forecast_zone_heat_risk, RISK_SUMMARY_REPORT_FILE
 
 
 st.set_page_config(
@@ -32,13 +33,17 @@ st.set_page_config(
 
 @st.cache_data
 def load_pipeline_data():
-    """Loads processed telemetry and arbitrage dispatch recommendations, running pipeline if missing."""
+    """Loads processed telemetry and all analytical reports, generating missing artifacts automatically."""
     if not os.path.exists(RAW_DATA_FILE):
         subprocess.run([sys.executable, str(ROOT_DIR / "src" / "ingestion.py")], check=True)
     if not os.path.exists(PROCESSED_DATA_FILE):
         load_and_clean_telemetry()
     if not os.path.exists(ARBITRAGE_REPORT_FILE):
         compute_thermal_arbitrage()
+    if not os.path.exists(CORRELATION_REPORT_FILE):
+        compute_zone_correlations()
+    if not os.path.exists(RISK_SUMMARY_REPORT_FILE):
+        forecast_zone_heat_risk()
 
     telemetry_df = pd.read_csv(PROCESSED_DATA_FILE)
     telemetry_df["timestamp"] = pd.to_datetime(telemetry_df["timestamp"])
@@ -50,10 +55,13 @@ def load_pipeline_data():
     if not arbitrage_df.empty:
         arbitrage_df["timestamp"] = pd.to_datetime(arbitrage_df["timestamp"])
 
-    return telemetry_df, arbitrage_df
+    correlation_df = pd.read_csv(CORRELATION_REPORT_FILE)
+    risk_df = pd.read_csv(RISK_SUMMARY_REPORT_FILE)
+
+    return telemetry_df, arbitrage_df, correlation_df, risk_df
 
 
-telemetry_df, arbitrage_df = load_pipeline_data()
+telemetry_df, arbitrage_df, correlation_df, risk_df = load_pipeline_data()
 
 # --- Sidebar Controls ---
 st.sidebar.title("AtmoSync Controls")
@@ -87,8 +95,8 @@ if selected_zones and not live_arbitrage_df.empty:
 # --- Header & KPI Metrics ---
 st.title("AtmoSync: Urban Heat Island & Micro-Climate Telemetry")
 st.markdown(
-    "Real-time spatial telemetry comparison, Urban Heat Island (UHI) delta tracking, "
-    "and cross-zone thermal arbitrage dispatch across 4 monitored zones."
+    "End-to-end spatial telemetry monitoring, Urban Heat Island (UHI) delta analytics, "
+    "cross-zone thermal lag correlation, and 24-hour peak heat risk forecasting."
 )
 
 col1, col2, col3, col4 = st.columns(4)
@@ -110,74 +118,111 @@ with col4:
 
 st.divider()
 
-# --- Row 1: Temperature Trend & UHI Delta Comparison ---
-left_chart, right_chart = st.columns(2)
+tab_telemetry, tab_arbitrage, tab_correlation, tab_forecast = st.tabs(
+    [
+        "Live Telemetry & Spatial Map",
+        "Thermal Arbitrage Dispatch",
+        "Cross-Zone Correlations & Lag",
+        "24h Peak Heat Risk Forecast",
+    ]
+)
 
-with left_chart:
-    st.subheader("Hourly Temperature Profile by Zone (°C)")
-    if not filtered_df.empty:
-        temp_pivot = filtered_df.pivot(
-            index="timestamp", columns="zone_id", values="temperature_c"
-        )
-        st.line_chart(temp_pivot, height=340)
-    else:
-        st.info("Select at least one zone in the sidebar to view temperature trends.")
-
-with right_chart:
-    st.subheader("Urban Heat Island (UHI) Delta Over Rural Baseline (°C)")
-    if not filtered_df.empty:
-        uhi_pivot = filtered_df.pivot(
-            index="timestamp", columns="zone_id", values="uhi_delta_c"
-        )
-        st.area_chart(uhi_pivot, height=340)
-    else:
-        st.info("Select at least one zone in the sidebar to view UHI deltas.")
-
-st.divider()
-
-# --- Row 2: Spatial Zone Map & Zone Summary Table ---
-map_col, summary_col = st.columns([1, 1.3])
-
-with map_col:
-    st.subheader("Monitored Sensor Zone Coordinates")
-    map_rows = []
-    for z_id in selected_zones:
-        meta = MICROCLIMATE_ZONES.get(z_id, {})
-        if "lat" in meta and "lon" in meta:
-            map_rows.append({"zone_id": z_id, "lat": meta["lat"], "lon": meta["lon"]})
-    if map_rows:
-        st.map(pd.DataFrame(map_rows), zoom=11)
-
-with summary_col:
-    st.subheader("Zone Telemetry Summary")
-    if not filtered_df.empty:
-        summary_df = (
-            filtered_df.groupby(["zone_id", "zone_name"], as_index=False)
-            .agg(
-                Avg_Temp_C=("temperature_c", "mean"),
-                Max_Temp_C=("temperature_c", "max"),
-                Avg_Humidity_Pct=("humidity_pct", "mean"),
-                Avg_UHI_Delta_C=("uhi_delta_c", "mean"),
-                Heat_Anomalies=("is_heat_anomaly", "sum"),
+with tab_telemetry:
+    left_chart, right_chart = st.columns(2)
+    with left_chart:
+        st.subheader("Hourly Temperature Profile by Zone (°C)")
+        if not filtered_df.empty:
+            temp_pivot = filtered_df.pivot(
+                index="timestamp", columns="zone_id", values="temperature_c"
             )
-            .round(2)
+            st.line_chart(temp_pivot, height=340)
+        else:
+            st.info("Select at least one zone in the sidebar to view temperature trends.")
+
+    with right_chart:
+        st.subheader("Urban Heat Island (UHI) Delta Over Rural Baseline (°C)")
+        if not filtered_df.empty:
+            uhi_pivot = filtered_df.pivot(
+                index="timestamp", columns="zone_id", values="uhi_delta_c"
+            )
+            st.area_chart(uhi_pivot, height=340)
+        else:
+            st.info("Select at least one zone in the sidebar to view UHI deltas.")
+
+    st.divider()
+    map_col, summary_col = st.columns([1, 1.3])
+    with map_col:
+        st.subheader("Monitored Sensor Zone Coordinates")
+        map_rows = [
+            {
+                "zone_id": z_id,
+                "lat": MICROCLIMATE_ZONES[z_id]["lat"],
+                "lon": MICROCLIMATE_ZONES[z_id]["lon"],
+            }
+            for z_id in selected_zones
+            if z_id in MICROCLIMATE_ZONES
+        ]
+        if map_rows:
+            st.map(pd.DataFrame(map_rows), zoom=11)
+
+    with summary_col:
+        st.subheader("Zone Telemetry Summary")
+        if not filtered_df.empty:
+            summary_df = (
+                filtered_df.groupby(["zone_id", "zone_name"], as_index=False)
+                .agg(
+                    Avg_Temp_C=("temperature_c", "mean"),
+                    Max_Temp_C=("temperature_c", "max"),
+                    Avg_Humidity_Pct=("humidity_pct", "mean"),
+                    Avg_UHI_Delta_C=("uhi_delta_c", "mean"),
+                    Heat_Anomalies=("is_heat_anomaly", "sum"),
+                )
+                .round(2)
+            )
+            st.dataframe(summary_df, use_container_width=True, hide_index=True)
+
+with tab_arbitrage:
+    st.subheader("Thermal Arbitrage & Cooling Load-Shifting Recommendations")
+    if not live_arbitrage_df.empty:
+        st.dataframe(live_arbitrage_df, use_container_width=True, hide_index=True)
+        st.download_button(
+            label="Download Arbitrage Dispatch Report (CSV)",
+            data=live_arbitrage_df.to_csv(index=False).encode("utf-8"),
+            file_name="atmo_sync_arbitrage_dispatch.csv",
+            mime="text/csv",
         )
-        st.dataframe(summary_df, width="stretch", hide_index=True)
+    else:
+        st.success(
+            f"No zones exceeded the +{uhi_threshold:.1f} °C UHI threshold for the selected filters."
+        )
 
-st.divider()
+with tab_correlation:
+    st.subheader("Pairwise Zone Temperature & Humidity Correlations + Thermal Lag")
+    filtered_corr = correlation_df[
+        correlation_df["source_zone"].isin(selected_zones)
+        & correlation_df["target_zone"].isin(selected_zones)
+    ]
+    st.dataframe(filtered_corr, use_container_width=True, hide_index=True)
+    if not filtered_corr.empty:
+        st.download_button(
+            label="Download Cross-Zone Correlation Report (CSV)",
+            data=filtered_corr.to_csv(index=False).encode("utf-8"),
+            file_name="atmo_sync_zone_correlations.csv",
+            mime="text/csv",
+        )
 
-# --- Row 3: Thermal Arbitrage Dispatch Recommendations ---
-st.subheader("Thermal Arbitrage & Cooling Load-Shifting Recommendations")
-if not live_arbitrage_df.empty:
-    st.dataframe(live_arbitrage_df, width="stretch", hide_index=True)
-    csv_bytes = live_arbitrage_df.to_csv(index=False).encode("utf-8")
-    st.download_button(
-        label="Download Arbitrage Dispatch Report (CSV)",
-        data=csv_bytes,
-        file_name="atmo_sync_arbitrage_dispatch.csv",
-        mime="text/csv",
-    )
-else:
-    st.success(
-        f"No zones exceeded the +{uhi_threshold:.1f} °C UHI threshold for the selected filters."
-    )
+with tab_forecast:
+    st.subheader("Next-24h Diurnal Peak Heat Forecast & Risk Classification")
+    filtered_risk = risk_df[risk_df["zone_id"].isin(selected_zones)]
+    st.dataframe(filtered_risk, use_container_width=True, hide_index=True)
+    if not filtered_risk.empty:
+        st.bar_chart(
+            filtered_risk.set_index("zone_id")[["predicted_peak_temp_c", "predicted_peak_uhi_delta_c"]],
+            height=300,
+        )
+        st.download_button(
+            label="Download Zone Heat Risk Summary (CSV)",
+            data=filtered_risk.to_csv(index=False).encode("utf-8"),
+            file_name="atmo_sync_zone_risk_summary.csv",
+            mime="text/csv",
+        )
