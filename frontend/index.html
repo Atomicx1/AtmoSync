@@ -1,0 +1,426 @@
+﻿<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AtmoSync | Urban Micro-Climate & UHI Command Center</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <style>
+    body {
+      background: radial-gradient(circle at top right, #0f172a, #020617 65%);
+      color: #e2e8f0;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+    }
+    .glass {
+      background: rgba(15, 23, 42, 0.72);
+      backdrop-filter: blur(14px);
+      border: 1px solid rgba(56, 189, 248, 0.16);
+      box-shadow: 0 10px 30px rgba(2, 6, 23, 0.65);
+    }
+    .tab-active {
+      background: linear-gradient(135deg, rgba(14, 165, 233, 0.25), rgba(16, 185, 129, 0.2));
+      border-color: #38bdf8;
+      color: #f8fafc;
+    }
+    #zoneMap { height: 340px; border-radius: 0.75rem; z-index: 1; }
+  </style>
+</head>
+<body class="min-h-screen antialiased">
+  <!-- Top Command Bar -->
+  <header class="sticky top-0 z-30 glass border-b border-sky-500/20 px-6 py-4">
+    <div class="max-w-7xl mx-auto flex flex-wrap items-center justify-between gap-4">
+      <div class="flex items-center gap-3">
+        <div class="h-10 w-10 rounded-xl bg-gradient-to-br from-sky-500 to-emerald-400 flex items-center justify-center text-slate-950 font-black text-lg shadow-lg shadow-sky-500/25">
+          AS
+        </div>
+        <div>
+          <div class="flex items-center gap-2">
+            <h1 class="text-xl font-bold tracking-tight text-white">AtmoSync</h1>
+            <span class="text-xs font-semibold px-2.5 py-0.5 rounded-full bg-sky-500/15 text-sky-300 border border-sky-400/30">
+              ITS/DA/1721
+            </span>
+            <span class="inline-flex items-center gap-1.5 text-xs text-emerald-400">
+              <span class="h-2 w-2 rounded-full bg-emerald-400 animate-ping"></span>
+              Telemetry Live
+            </span>
+          </div>
+          <p class="text-xs text-slate-400">Urban Micro-Climate Telemetry, UHI Delta & Thermal Arbitrage Command Center</p>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-4">
+        <div class="flex items-center gap-2 bg-slate-900/90 border border-slate-700/80 rounded-xl px-3 py-1.5">
+          <label for="uhiSlider" class="text-xs text-slate-400">UHI Threshold:</label>
+          <input id="uhiSlider" type="range" min="1.0" max="4.5" step="0.1" value="2.5" class="accent-sky-400 cursor-pointer w-28" />
+          <span id="uhiVal" class="text-xs font-bold text-sky-300 w-12">+2.5°C</span>
+        </div>
+
+        <button id="recomputeBtn" class="px-4 py-2 rounded-xl text-xs font-semibold bg-sky-500 hover:bg-sky-400 text-slate-950 transition shadow-md shadow-sky-500/20 cursor-pointer">
+          Re-Run Analytics
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-6 py-6 space-y-6">
+    <!-- Zone Filter Bar -->
+    <section class="glass rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-2 flex-wrap" id="zonePills"></div>
+      <div class="text-xs text-slate-400" id="recordBadge">Loading telemetry...</div>
+    </section>
+
+    <!-- KPI Grid -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="glass rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Peak Recorded Temp</p>
+        <p id="kpiPeakTemp" class="text-3xl font-extrabold text-rose-400 mt-2">-- °C</p>
+        <p class="text-xs text-slate-500 mt-1">Across active monitored zones</p>
+      </div>
+      <div class="glass rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Max UHI Delta vs Rural</p>
+        <p id="kpiMaxUhi" class="text-3xl font-extrabold text-amber-400 mt-2">+-- °C</p>
+        <p class="text-xs text-slate-500 mt-1">Baseline: Zone_Rural_Boundary</p>
+      </div>
+      <div class="glass rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Arbitrage Dispatch Windows</p>
+        <p id="kpiWindows" class="text-3xl font-extrabold text-sky-400 mt-2">--</p>
+        <p class="text-xs text-slate-500 mt-1">Cross-zone load-shifting events</p>
+      </div>
+      <div class="glass rounded-2xl p-5">
+        <p class="text-xs uppercase tracking-wider text-slate-400">Avg Est. HVAC Saving</p>
+        <p id="kpiSavings" class="text-3xl font-extrabold text-emerald-400 mt-2">--%</p>
+        <p class="text-xs text-slate-500 mt-1">Peak cooling load reduction</p>
+      </div>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <div class="flex flex-wrap gap-2">
+      <button data-tab="telemetry" class="tab-btn tab-active px-4 py-2 rounded-xl text-xs font-semibold border border-slate-700 transition cursor-pointer">
+        1. Live Telemetry & Geospatial Map
+      </button>
+      <button data-tab="arbitrage" class="tab-btn px-4 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:text-white transition cursor-pointer">
+        2. Thermal Arbitrage Dispatch
+      </button>
+      <button data-tab="correlation" class="tab-btn px-4 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:text-white transition cursor-pointer">
+        3. Cross-Zone Correlations & Lag
+      </button>
+      <button data-tab="forecast" class="tab-btn px-4 py-2 rounded-xl text-xs font-semibold border border-slate-700 text-slate-300 hover:text-white transition cursor-pointer">
+        4. 24h Peak Heat Risk Forecast
+      </button>
+    </div>
+
+    <!-- TAB 1: Telemetry & Map -->
+    <section id="tab-telemetry" class="tab-panel space-y-6">
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div class="glass rounded-2xl p-5">
+          <h2 class="text-sm font-semibold text-white mb-2">Hourly Temperature Profile by Zone (°C)</h2>
+          <div id="tempChart" class="h-80"></div>
+        </div>
+        <div class="glass rounded-2xl p-5">
+          <h2 class="text-sm font-semibold text-white mb-2">Urban Heat Island (UHI) Intensity Over Rural Baseline (°C)</h2>
+          <div id="uhiChart" class="h-80"></div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 glass rounded-2xl p-5">
+          <h2 class="text-sm font-semibold text-white mb-3">Spatial Sensor Network Map</h2>
+          <div id="zoneMap"></div>
+        </div>
+        <div class="lg:col-span-7 glass rounded-2xl p-5 overflow-x-auto">
+          <h2 class="text-sm font-semibold text-white mb-3">Zone Telemetry Summary Matrix</h2>
+          <table class="w-full text-left text-xs">
+            <thead class="text-slate-400 border-b border-slate-800">
+              <tr>
+                <th class="py-2.5 px-3">Zone</th>
+                <th class="py-2.5 px-3">Avg Temp</th>
+                <th class="py-2.5 px-3">Max Temp</th>
+                <th class="py-2.5 px-3">Humidity</th>
+                <th class="py-2.5 px-3">Avg UHI</th>
+                <th class="py-2.5 px-3">Anomalies</th>
+              </tr>
+            </thead>
+            <tbody id="zoneSummaryBody" class="divide-y divide-slate-800/70"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: Thermal Arbitrage -->
+    <section id="tab-arbitrage" class="tab-panel hidden glass rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">Thermal Arbitrage & Cooling Load-Shifting Dispatch</h2>
+          <p class="text-xs text-slate-400">Optimal cross-zone cooling transfer windows exceeding the selected UHI threshold.</p>
+        </div>
+        <button onclick="downloadTableCSV('arbitrage')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 hover:bg-emerald-500/30 cursor-pointer">
+          Export Arbitrage CSV
+        </button>
+      </div>
+      <div class="overflow-x-auto max-h-[460px]">
+        <table class="w-full text-left text-xs" id="arbitrageTable"></table>
+      </div>
+    </section>
+
+    <!-- TAB 3: Correlations & Thermal Lag -->
+    <section id="tab-correlation" class="tab-panel hidden glass rounded-2xl p-5 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">Cross-Zone Pearson Correlations & Thermal Lag Propagation</h2>
+          <p class="text-xs text-slate-400">Pairwise temperature/humidity coupling and 1–3h heat propagation lag between urban and rural corridors.</p>
+        </div>
+        <button onclick="downloadTableCSV('correlations')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-sky-500/20 text-sky-300 border border-sky-400/30 hover:bg-sky-500/30 cursor-pointer">
+          Export Correlation CSV
+        </button>
+      </div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs" id="correlationTable"></table>
+      </div>
+    </section>
+
+    <!-- TAB 4: 24h Peak Heat Risk Forecast -->
+    <section id="tab-forecast" class="tab-panel hidden glass rounded-2xl p-5 space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 class="text-base font-semibold text-white">Next-24h Diurnal Peak Heat Forecast & Risk Classification</h2>
+          <p class="text-xs text-slate-400">Predicted daily thermal peaks, expected UHI intensity, and operational risk tiers.</p>
+        </div>
+        <button onclick="downloadTableCSV('forecast')" class="px-3.5 py-2 rounded-xl text-xs font-semibold bg-amber-500/20 text-amber-300 border border-amber-400/30 hover:bg-amber-500/30 cursor-pointer">
+          Export Risk Forecast CSV
+        </button>
+      </div>
+      <div id="forecastChart" class="h-72"></div>
+      <div class="overflow-x-auto">
+        <table class="w-full text-left text-xs" id="forecastTable"></table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const ALL_ZONES = [
+      "Zone_Urban_Core",
+      "Zone_Suburban_East",
+      "Zone_Tech_Corridor",
+      "Zone_Rural_Boundary"
+    ];
+    const ZONE_COLORS = {
+      Zone_Urban_Core: "#f43f5e",
+      Zone_Suburban_East: "#f59e0b",
+      Zone_Tech_Corridor: "#38bdf8",
+      Zone_Rural_Boundary: "#10b981"
+    };
+
+    let selectedZones = new Set(ALL_ZONES);
+    let latestData = null;
+    let map = null;
+    let markerLayer = null;
+
+    function initMap() {
+      map = L.map("zoneMap").setView([28.63, 77.18], 10);
+      L.tileLayer("https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png", {
+        attribution: "&copy; OpenStreetMap &copy; CARTO",
+        maxZoom: 18
+      }).addTo(map);
+      markerLayer = L.layerGroup().addTo(map);
+    }
+
+    function renderZonePills() {
+      const container = document.getElementById("zonePills");
+      container.innerHTML = "";
+      ALL_ZONES.forEach(z => {
+        const active = selectedZones.has(z);
+        const btn = document.createElement("button");
+        btn.className = `px-3 py-1.5 rounded-xl text-xs font-semibold border transition cursor-pointer ${
+          active
+            ? "bg-slate-800 text-white border-sky-400/60 shadow-sm"
+            : "bg-slate-900/40 text-slate-500 border-slate-800"
+        }`;
+        btn.innerHTML = `<span class="inline-block w-2 h-2 rounded-full mr-2" style="background:${ZONE_COLORS[z]}"></span>${z}`;
+        btn.onclick = () => {
+          if (selectedZones.has(z) && selectedZones.size > 1) {
+            selectedZones.delete(z);
+          } else {
+            selectedZones.add(z);
+          }
+          renderZonePills();
+          fetchDashboardData();
+        };
+        container.appendChild(btn);
+      });
+    }
+
+    function renderGenericTable(tableId, rows) {
+      const table = document.getElementById(tableId);
+      if (!rows || rows.length === 0) {
+        table.innerHTML = `<tr><td class="p-4 text-slate-400">No records match the active filter.</td></tr>`;
+        return;
+      }
+      const cols = Object.keys(rows[0]);
+      const thead = `<thead class="text-slate-400 border-b border-slate-800 bg-slate-900/60"><tr>${
+        cols.map(c => `<th class="py-2.5 px-3 font-semibold">${c}</th>`).join("")
+      }</tr></thead>`;
+      const tbody = `<tbody class="divide-y divide-slate-800/70">${
+        rows.map(r => `<tr class="hover:bg-slate-800/40">${
+          cols.map(c => `<td class="py-2 px-3 text-slate-200">${r[c]}</td>`).join("")
+        }</tr>`).join("")
+      }</tbody>`;
+      table.innerHTML = thead + tbody;
+    }
+
+    function downloadTableCSV(key) {
+      if (!latestData || !latestData[key] || latestData[key].length === 0) return;
+      const rows = latestData[key];
+      const cols = Object.keys(rows[0]);
+      const csv = [
+        cols.join(","),
+        ...rows.map(r => cols.map(c => JSON.stringify(r[c] ?? "")).join(","))
+      ].join("\n");
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `atmo_sync_${key}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+    }
+
+    async function fetchDashboardData() {
+      const uhi = document.getElementById("uhiSlider").value;
+      const zonesParam = Array.from(selectedZones).join(",");
+      const res = await fetch(`/api/overview?zones=${encodeURIComponent(zonesParam)}&uhi_threshold=${uhi}`);
+      const data = await res.json();
+      latestData = data;
+
+      // KPIs
+      document.getElementById("kpiPeakTemp").textContent = `${data.kpis.peak_temp_c.toFixed(1)} °C`;
+      document.getElementById("kpiMaxUhi").textContent = `+${data.kpis.max_uhi_delta_c.toFixed(2)} °C`;
+      document.getElementById("kpiWindows").textContent = data.kpis.arbitrage_windows;
+      document.getElementById("kpiSavings").textContent = `${data.kpis.avg_cooling_saving_pct.toFixed(1)}%`;
+      document.getElementById("recordBadge").textContent = `Showing ${data.kpis.total_records} hourly sensor records`;
+
+      // Plotly dark layout
+      const baseLayout = {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "rgba(0,0,0,0)",
+        font: { color: "#cbd5e1", size: 11 },
+        margin: { t: 16, r: 16, b: 36, l: 44 },
+        xaxis: { gridcolor: "rgba(148,163,184,0.1)" },
+        yaxis: { gridcolor: "rgba(148,163,184,0.1)" },
+        legend: { orientation: "h", y: -0.2 }
+      };
+
+      const tempTraces = Object.entries(data.series).map(([zId, s]) => ({
+        x: s.timestamps,
+        y: s.temperature_c,
+        name: zId,
+        type: "scatter",
+        mode: "lines",
+        line: { color: ZONE_COLORS[zId] || "#38bdf8", width: 2 }
+      }));
+      Plotly.newPlot("tempChart", tempTraces, baseLayout, { responsive: true, displayModeBar: false });
+
+      const uhiTraces = Object.entries(data.series).map(([zId, s]) => ({
+        x: s.timestamps,
+        y: s.uhi_delta_c,
+        name: zId,
+        type: "scatter",
+        mode: "lines",
+        fill: "tozeroy",
+        line: { color: ZONE_COLORS[zId] || "#38bdf8", width: 1.8 }
+      }));
+      Plotly.newPlot("uhiChart", uhiTraces, baseLayout, { responsive: true, displayModeBar: false });
+
+      // Map markers & summary table
+      markerLayer.clearLayers();
+      const summaryBody = document.getElementById("zoneSummaryBody");
+      summaryBody.innerHTML = "";
+
+      data.zones.forEach(z => {
+        const color = ZONE_COLORS[z.zone_id] || "#38bdf8";
+        L.circleMarker([z.lat, z.lon], {
+          radius: 11,
+          fillColor: color,
+          color: "#f8fafc",
+          weight: 2,
+          fillOpacity: 0.85
+        })
+          .bindPopup(
+            `<strong>${z.name}</strong><br/>Avg Temp: ${z.avg_temp_c} °C<br/>Max UHI Delta: +${z.max_uhi_delta_c} °C`
+          )
+          .addTo(markerLayer);
+
+        summaryBody.innerHTML += `
+          <tr class="hover:bg-slate-800/40">
+            <td class="py-2.5 px-3 font-semibold text-white">${z.zone_id}</td>
+            <td class="py-2.5 px-3">${z.avg_temp_c} °C</td>
+            <td class="py-2.5 px-3 text-rose-300 font-semibold">${z.max_temp_c} °C</td>
+            <td class="py-2.5 px-3">${z.avg_humidity_pct}%</td>
+            <td class="py-2.5 px-3 text-amber-300">+${z.avg_uhi_delta_c} °C</td>
+            <td class="py-2.5 px-3">${z.anomalies}</td>
+          </tr>`;
+      });
+
+      // Tables & Forecast Chart
+      renderGenericTable("arbitrageTable", data.arbitrage);
+      renderGenericTable("correlationTable", data.correlations);
+      renderGenericTable("forecastTable", data.forecast);
+
+      if (data.forecast && data.forecast.length > 0) {
+        Plotly.newPlot(
+          "forecastChart",
+          [
+            {
+              x: data.forecast.map(r => r.zone_id),
+              y: data.forecast.map(r => r.predicted_peak_temp_c),
+              name: "Predicted Peak Temp (°C)",
+              type: "bar",
+              marker: { color: "#f43f5e" }
+            },
+            {
+              x: data.forecast.map(r => r.zone_id),
+              y: data.forecast.map(r => r.predicted_peak_uhi_delta_c),
+              name: "Predicted Peak UHI Delta (°C)",
+              type: "bar",
+              marker: { color: "#38bdf8" }
+            }
+          ],
+          { ...baseLayout, barmode: "group" },
+          { responsive: true, displayModeBar: false }
+        );
+      }
+    }
+
+    // Tab switching
+    document.querySelectorAll(".tab-btn").forEach(btn => {
+      btn.onclick = () => {
+        document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("tab-active"));
+        btn.classList.add("tab-active");
+        const target = btn.dataset.tab;
+        document.querySelectorAll(".tab-panel").forEach(p => p.classList.add("hidden"));
+        document.getElementById(`tab-${target}`).classList.remove("hidden");
+        window.dispatchEvent(new Event("resize"));
+      };
+    });
+
+    document.getElementById("uhiSlider").oninput = e => {
+      document.getElementById("uhiVal").textContent = `+${parseFloat(e.target.value).toFixed(1)}°C`;
+      fetchDashboardData();
+    };
+
+    document.getElementById("recomputeBtn").onclick = async () => {
+      const btn = document.getElementById("recomputeBtn");
+      btn.textContent = "Recomputing...";
+      await fetch("/api/recompute", { method: "POST" });
+      await fetchDashboardData();
+      btn.textContent = "Re-Run Analytics";
+    };
+
+    initMap();
+    renderZonePills();
+    fetchDashboardData();
+  </script>
+</body>
+</html>
