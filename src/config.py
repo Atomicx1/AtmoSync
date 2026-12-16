@@ -5,9 +5,16 @@ Ref: ITS/DA/1721
 """
 
 import os
+import sys
 
-# Base Project Paths
-BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+if getattr(sys, "frozen", False):
+    # Read-only bundled assets live in _MEIPASS; writable outputs live beside AtmoSync.exe
+    BUNDLE_DIR = getattr(sys, "_MEIPASS", os.path.dirname(sys.executable))
+    BASE_DIR = os.path.dirname(sys.executable)
+else:
+    BUNDLE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    BASE_DIR = BUNDLE_DIR
+
 RAW_DATA_FILE = os.path.join(BASE_DIR, "data", "raw", "raw_microclimate_zones.csv")
 PROCESSED_DATA_FILE = os.path.join(BASE_DIR, "data", "processed", "processed_microclimate_zones.csv")
 REPORTS_DIR = os.path.join(BASE_DIR, "reports")

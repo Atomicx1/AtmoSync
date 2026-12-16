@@ -5,7 +5,7 @@ Ref: ITS/DA/1721
 """
 
 import os
-import subprocess
+import shutil
 import sys
 from pathlib import Path
 from typing import Optional
@@ -15,14 +15,21 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-ROOT_DIR = Path(__file__).resolve().parents[1]
-SRC_DIR = str(ROOT_DIR / "src")
-FRONTEND_DIR = ROOT_DIR / "frontend"
+if getattr(sys, "frozen", False):
+    BUNDLE_DIR = Path(getattr(sys, "_MEIPASS", Path(sys.executable).parent))
+    RUNTIME_DIR = Path(sys.executable).parent
+else:
+    BUNDLE_DIR = Path(__file__).resolve().parents[1]
+    RUNTIME_DIR = BUNDLE_DIR
+
+SRC_DIR = str(BUNDLE_DIR / "src")
+FRONTEND_DIR = BUNDLE_DIR / "frontend"
 
 if SRC_DIR not in sys.path:
     sys.path.insert(0, SRC_DIR)
 
 from config import PROCESSED_DATA_FILE, RAW_DATA_FILE, MICROCLIMATE_ZONES
+from ingestion import generate_microclimate_telemetry
 from preprocessing import load_and_clean_telemetry
 from analytics.arbitrage import compute_thermal_arbitrage, ARBITRAGE_REPORT_FILE
 from analytics.correlation import compute_zone_correlations, CORRELATION_REPORT_FILE
@@ -42,10 +49,23 @@ app.add_middleware(
 )
 
 
+def _seed_bundled_file(rel_path: str, target_path: str) -> None:
+    bundled = BUNDLE_DIR / rel_path
+    if not os.path.exists(target_path) and bundled.exists():
+        os.makedirs(os.path.dirname(target_path), exist_ok=True)
+        shutil.copy2(bundled, target_path)
+
+
 def ensure_artifacts() -> None:
     """Ensures raw, processed, and analytical CSV artifacts exist before serving."""
+    _seed_bundled_file("data/raw/raw_microclimate_zones.csv", RAW_DATA_FILE)
+    _seed_bundled_file("data/processed/processed_microclimate_zones.csv", PROCESSED_DATA_FILE)
+    _seed_bundled_file("reports/arbitrage_recommendations.csv", ARBITRAGE_REPORT_FILE)
+    _seed_bundled_file("reports/zone_correlations.csv", CORRELATION_REPORT_FILE)
+    _seed_bundled_file("reports/zone_risk_summary.csv", RISK_SUMMARY_REPORT_FILE)
+
     if not os.path.exists(RAW_DATA_FILE):
-        subprocess.run([sys.executable, str(ROOT_DIR / "src" / "ingestion.py")], check=True)
+        generate_microclimate_telemetry()
     if not os.path.exists(PROCESSED_DATA_FILE):
         load_and_clean_telemetry()
     if not os.path.exists(ARBITRAGE_REPORT_FILE):
@@ -84,7 +104,6 @@ def get_overview(
     risk_df = pd.read_csv(RISK_SUMMARY_REPORT_FILE)
     risk_df = risk_df[risk_df["zone_id"].isin(selected)]
 
-    # Build time-series grouped by zone for Plotly
     series_by_zone = {}
     for z_id, z_df in filtered.groupby("zone_id"):
         z_sorted = z_df.sort_values("timestamp")
@@ -96,7 +115,6 @@ def get_overview(
             "uhi_delta_c": z_sorted["uhi_delta_c"].round(2).tolist(),
         }
 
-    # Zone metadata + current summary for Leaflet map & KPI table
     zone_cards = []
     for z_id in selected:
         z_sub = filtered[filtered["zone_id"] == z_id]
